@@ -42,6 +42,14 @@ test('no tenant A request ever reaches a tenant B user', () => {
   }
 });
 
+test('a manager of another tenant at the same location id is not a recipient', () => {
+  const store = freshStore({ overlay: { users: [
+    { id: 'manager-x', tenant: 'B', role: 'manager', locations: ['A1'], notification_enabled: true },
+  ] } });
+  const r = request({ location: 'A1', zone: 'Asia/Kolkata' });
+  assert.deepEqual(recipientsFor(store, r, 'approval_needed'), ['manager-a1']);
+});
+
 test('legacy_alert_targets is never read', () => {
   const dir = fileURLToPath(new URL('../../../src/notify/', import.meta.url));
   const files = readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.js'));
