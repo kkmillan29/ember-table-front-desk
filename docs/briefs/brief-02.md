@@ -61,7 +61,7 @@ setDestination(store, userId, enabled) // demo control: sets the user's runtime 
 | `retry of a sent row does not resend` | `delivered:false`; transport `sent` length unchanged |
 | `retry across tenants returns null` | `retry(store, 'B', <tenant A row id>)` → `null` |
 | `dispatchPending delivers only pending rows` | failed rows stay failed; pending become sent/failed |
-| `logs contain no payloads or config` | after the flow, no log line contains `local_time`, `text`, or `INERT_PLACEHOLDER_NOT_A_CREDENTIAL` |
+| `logs contain no payloads or config` | after the flow, no log line contains `local_time`, `text`, or `<seed config.API_KEY value>` |
 
 Build test requests as plain objects (`{id:'A-900', tenant:'A', location:'A2', requester:'staff-a', status:'pending', local_time:'2026-11-03 19:00', zone:'America/New_York'}`). Use `createStore` from `src/store/` with the seed.
 

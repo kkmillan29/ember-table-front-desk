@@ -180,7 +180,7 @@ No notes, guest details, other recipients' ids or config values are put in paylo
 - **Logs:** the logger redacts any field whose name matches `/key|token|secret|password|authorization/i` and never logs request bodies or notification payloads.
 - **Screens and responses:** no endpoint returns config. Error messages never interpolate config values.
 - **Fail closed:** `NOTIFICATION_MODE` must be `local_stub`; any other value stops startup, since no real transport exists.
-- **Proof:** a test boots the app, runs the full flow, and asserts the marker `INERT_PLACEHOLDER_NOT_A_CREDENTIAL` appears in no log line, HTTP response or notification row. `scripts/secret-scan.sh` greps staged files for credential patterns before commit. The marker is allowed only in `fixtures/` and in that one test.
+- **Proof:** a test boots the app, runs the full flow, and asserts the marker `<seed config.API_KEY value>` appears in no log line, HTTP response or notification row. `scripts/secret-scan.sh` greps staged files for credential patterns before commit. The marker is allowed only in `fixtures/` and in that one test.
 
 ## 9. Failure modes
 
