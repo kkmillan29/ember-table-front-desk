@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { recipientsFor, render } from '../../../src/notify/index.js';
-import { freshStore } from '../../helpers.js';
+import { freshStore, loadSeed } from '../../helpers.js';
 
 const request = (over = {}) => ({
   id: 'A-900', tenant: 'A', location: 'A2', requester: 'staff-a', status: 'pending',
@@ -89,7 +89,7 @@ test('payload has the minimum keys', () => {
     assert.equal(typeof out.text, 'string');
     const all = JSON.stringify(out);
     assert.equal(all.includes('peanuts'), false, 'note leaked');
-    assert.equal(all.includes('INERT_PLACEHOLDER_NOT_A_CREDENTIAL'), false, 'config leaked');
+    assert.equal(all.includes(loadSeed().config.API_KEY), false, 'config leaked');
     for (const id of userIds) assert.equal(all.includes(id), false, `user id ${id} leaked`);
   }
 });
