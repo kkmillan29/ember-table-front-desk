@@ -47,7 +47,7 @@ section 2c
 ROW_A=$(rowid manager-a1 "$ID" approval_needed manager-a1); echo "tenant A row id=$ROW_A"
 run "[]" 'api manager-b GET "/notifications?request=A-101"'
 run "404" 'api manager-b POST /notifications/$ROW_A/retry'
-run "test passes" "node --test --test-name-pattern='no notification for a tenant A request is addressed to a tenant B user' test/checks/"
+run "test passes" "node --test --test-name-pattern='no notification for a tenant A request is addressed to a tenant B user' test/checks/*.test.js"
 
 section 3
 ID=$(newid staff-a '{"location":"A1","local_time":"2026-11-20 19:00"}'); echo "created ID=$ID"
@@ -95,7 +95,7 @@ run "-> sent" 'api manager-a1 POST /notifications/$ROW/retry'
 run "approved, decided_at and version unchanged since approval" 'api manager-a1 GET /requests/$ID'
 
 section 9
-run "tests pass" 'node --test test/unit/secrets/'
+run "tests pass" 'node --test test/unit/secrets/*.test.js'
 run "only hit is the leak test itself" 'grep -rn INERT_PLACEHOLDER src/ test/ --include=*.js'
 
 exit 0
