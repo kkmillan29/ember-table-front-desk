@@ -1,0 +1,6 @@
+{
+  "_note": "Demo-only overlay, loaded only when DEMO_OVERLAY=1. Adds one tenant A user with no role so the missing-role denial can be shown. seed.json is never edited.",
+  "users": [
+    { "id": "norole-a", "tenant": "A", "locations": ["A1"] }
+  ]
+}
