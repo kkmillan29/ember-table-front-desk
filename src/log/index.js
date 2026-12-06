@@ -13,6 +13,8 @@ export const lines = [];
 
 function clean(value, seen) {
   if (value instanceof Secret) return '[redacted]';
+  // Functions (incl. toJSON) and symbols are dropped so they cannot rewrite the output.
+  if (typeof value === 'function' || typeof value === 'symbol') return undefined;
   if (value === null || typeof value !== 'object') {
     return typeof value === 'bigint' ? String(value) : value;
   }

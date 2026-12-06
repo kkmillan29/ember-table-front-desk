@@ -83,6 +83,15 @@ test('circular fields do not crash the logger', () => {
   assert.equal(last().a.self, '[circular]');
 });
 
+test('a toJSON method on a logged object cannot rewrite the line or bypass redaction', () => {
+  log.info('tojson', { toJSON() { return VALUE; }, n: { toJSON() { return VALUE; }, token: VALUE } });
+  const entry = last();
+  assert.equal(entry.event, 'tojson');
+  assert.equal(entry.level, 'info');
+  assert.equal(entry.n.token, '[redacted]');
+  assert.ok(!lines.join('\n').includes(VALUE));
+});
+
 test('logging does not mutate the caller fields', () => {
   const fields = { token: VALUE, inner: { password: VALUE } };
   log.info('immutable', fields);
