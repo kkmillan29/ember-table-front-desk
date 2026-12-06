@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TODO, newApp, errCode, candidatesOf, requestOf, listOf } from './_app.js';
+import { newApp, errCode, candidatesOf, requestBody, decisionOf, storeList } from './_app.js';
 
-test('check 6: ambiguous local time refused until clarified', TODO, async () => {
+test('check 6: ambiguous local time refused until clarified', async () => {
   const { app, call } = newApp();
-  const countA = () => listOf(app.store.requests.list('A', {})).length;
+  const countA = () => storeList(app.store.requests.list('A', {})).length;
   const rowsBefore = countA();
 
   const create = await call('staff-a', 'POST', '/requests', { location: 'A2', local_time: '2026-11-01 01:30' });
@@ -25,7 +25,7 @@ test('check 6: ambiguous local time refused until clarified', TODO, async () => 
 
   const clarify = await call('staff-a', 'POST', '/requests/A-101/clarify', { offset: '-05:00' });
   assert.equal(clarify.status, 200);
-  const clarified = requestOf(clarify.body);
+  const clarified = requestBody(clarify.body);
   assert.equal(clarified.utc, '2026-11-01T06:30:00.000Z');
   assert.equal(clarified.offset, '-05:00');
   assert.equal(clarified.zone, 'America/New_York');
@@ -35,5 +35,5 @@ test('check 6: ambiguous local time refused until clarified', TODO, async () => 
   const approve = await call('manager-a2', 'POST', '/requests/A-101/approve');
   assert.equal(approve.status, 200);
   assert.equal(approve.body.repeated, false);
-  assert.equal(requestOf(approve.body).status, 'approved');
+  assert.equal(decisionOf(approve.body).request.status, 'approved');
 });

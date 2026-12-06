@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TODO, newApp, requestOf, notificationsFor, pairs } from './_app.js';
+import { newApp, requestBody, decisionOf, notificationsFor, pairs } from './_app.js';
 
-test('check 1: successful path, create → notification', TODO, async () => {
+test('check 1: successful path, create → notification', async () => {
   const { call } = newApp();
 
   const created = await call('staff-a', 'POST', '/requests', { location: 'A1', local_time: '2026-11-20 19:00' });
   assert.equal(created.status, 201);
-  const req = requestOf(created.body);
+  const req = requestBody(created.body);
   assert.equal(req.status, 'pending');
   assert.equal(req.utc, '2026-11-20T13:30:00.000Z');
   assert.equal(req.zone, 'Asia/Kolkata');
@@ -17,7 +17,7 @@ test('check 1: successful path, create → notification', TODO, async () => {
   const approved = await call('manager-a1', 'POST', `/requests/${req.id}/approve`);
   assert.equal(approved.status, 200);
   assert.equal(approved.body.repeated, false);
-  assert.equal(requestOf(approved.body).status, 'approved');
+  assert.equal(decisionOf(approved.body).request.status, 'approved');
 
   const { status, rows } = await notificationsFor(call, 'manager-a1', req.id);
   assert.equal(status, 200);

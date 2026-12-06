@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TODO, newApp, errCode, createRequest } from './_app.js';
+import { newApp, errCode, createRequest } from './_app.js';
 
-test('check 5: missing role denied', TODO, async () => {
+test('check 5: missing role denied', async () => {
   const { app, call } = newApp();
   const req = await createRequest(call, 'staff-a', { location: 'A1', local_time: '2026-11-20 19:00' });
   const before = structuredClone(app.store.requests.get('A', req.id));

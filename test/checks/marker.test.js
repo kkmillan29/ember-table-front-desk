@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lines } from '../../src/log/index.js';
-import { TODO, newApp, loadSeed, listOf, createRequest } from './_app.js';
+import { newApp, loadSeed, storeList, notificationsOf, createRequest } from './_app.js';
 
 // The marker is read from the fixture at runtime; it is never written into this file.
 const MARKER = loadSeed().config.API_KEY;
 
-test('the inert config marker never appears in any log line, response or notification', TODO, async () => {
+test('the inert config marker never appears in any log line, response or notification', async () => {
   assert.ok(typeof MARKER === 'string' && MARKER.length > 0);
   lines.length = 0;
   const { app, call } = newApp();
@@ -31,7 +31,7 @@ test('the inert config marker never appears in any log line, response or notific
   await rec('manager-a2', 'POST', '/requests/A-101/approve');
   const notes = await rec('manager-a2', 'GET', `/notifications?request=${a2.id}`);
   await rec('manager-a2', 'PUT', '/me/notification-destination', { enabled: true });
-  for (const row of listOf(notes.body) ?? []) {
+  for (const row of notificationsOf(notes.body)) {
     await rec('manager-a2', 'POST', `/notifications/${row.id}/retry`);
   }
   await rec('staff-a', 'GET', '/requests');
@@ -42,7 +42,7 @@ test('the inert config marker never appears in any log line, response or notific
   for (const res of responses) {
     assert.ok(!JSON.stringify(res).includes(MARKER), `response leaks marker: ${res.status}`);
   }
-  const rows = [...listOf(app.store.notifications.list('A', {})), ...listOf(app.store.notifications.list('B', {}))];
+  const rows = [...storeList(app.store.notifications.list('A', {})), ...storeList(app.store.notifications.list('B', {}))];
   assert.ok(rows.length > 0);
   for (const row of rows) assert.ok(!JSON.stringify(row).includes(MARKER), `notification ${row.id} leaks marker`);
 });
