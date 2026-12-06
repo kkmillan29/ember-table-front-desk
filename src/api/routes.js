@@ -17,6 +17,9 @@ function notificationRead(store, actor, query) {
 }
 
 function notificationRetry(store, actor, id) {
+  if (authz.check(actor, 'notification.retry', { tenant: actor.tenant }).reason === 'missing_role') {
+    throw new HttpError(403, 'missing_role');
+  }
   const row = store.notifications.get(actor.tenant, id);
   if (!row) throw new HttpError(404, 'not_found', 'notification not found');
   authz.require(actor, 'notification.retry', row);

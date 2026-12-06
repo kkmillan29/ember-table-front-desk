@@ -23,6 +23,7 @@ function optionalString(body, field) {
 export function create(store, actor, rawBody) {
   const body = assertBody(rawBody);
   const locationId = optionalString(body, 'location');
+  if (!locationId) throw new HttpError(400, 'invalid_body', 'location is required');
   const loc = locationId ? store.locations.get(locationId) : null;
   // Unknown or other-tenant location: resource without a matching tenant → authz 404.
   authz.require(actor, 'request.create', loc ? { tenant: loc.tenant, location: loc.id } : {});

@@ -61,7 +61,12 @@ function lowerHeaders(headers) {
 function match(method, pathname) {
   for (const [m, pattern, handler] of ROUTES) {
     const hit = m === method ? pattern.exec(pathname) : null;
-    if (hit) return { handler, params: hit.slice(1).map((p) => decodeURIComponent(p)) };
+    if (hit) {
+      const params = hit.slice(1).map((p) => decodeURIComponent(p));
+      // An id that decodes to a path segment like '..' or contains '/' names no record.
+      if (params.some((p) => p === '.' || p === '..' || p.includes('/'))) return null;
+      return { handler, params };
+    }
   }
   return null;
 }
@@ -86,12 +91,15 @@ export function createApp(seed, env = process.env) {
 
   function handle({ method, path, headers, body } = {}) {
     try {
-      const url = new URL(String(path ?? '/'), 'http://localhost');
-      const route = match(String(method ?? '').toUpperCase(), url.pathname);
+      const raw = String(path ?? '');
+      // Only a single-slash absolute path is routed; no dot-segment or authority normalization.
+      const route = raw.startsWith('/') && !raw.startsWith('//')
+        ? match(String(method ?? '').toUpperCase(), raw.split('?')[0]) : null;
       if (!route) return { status: 404, body: errorBody('not_found', 'route not found') };
       const actor = resolveActor(lowerHeaders(headers), store);
       const parsed = parseBody(body);
-      return route.handler({ store, actor, params: route.params, query: url.searchParams, body: parsed });
+      const query = new URLSearchParams(raw.includes('?') ? raw.slice(raw.indexOf('?') + 1) : '');
+      return route.handler({ store, actor, params: route.params, query, body: parsed });
     } catch (err) {
       return toResponse(err);
     }
@@ -107,8 +115,9 @@ function readBody(req) {
     req.on('data', (c) => {
       size += c.length;
       if (size > MAX_BODY_BYTES) {
+        req.removeAllListeners('data');
+        req.resume(); // drain the rest so the 413 reaches the client
         reject(new HttpError(413, 'body_too_large', 'request body too large'));
-        req.destroy();
       } else chunks.push(c);
     });
     req.on('end', () => resolve(chunks.length ? Buffer.concat(chunks).toString('utf8') : undefined));
@@ -126,7 +135,8 @@ export function startServer(app, port = 3000) {
       result = toResponse(err);
     }
     if (res.destroyed) return;
-    res.writeHead(result.status, { 'content-type': 'application/json; charset=utf-8' });
+    const close = result.status === 413 ? { connection: 'close' } : {};
+    res.writeHead(result.status, { 'content-type': 'application/json; charset=utf-8', ...close });
     res.end(JSON.stringify(result.body));
   });
   server.listen(port, '127.0.0.1');

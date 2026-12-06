@@ -162,6 +162,42 @@ test('undecodable path id -> 404, not 500', () => {
   assert.equal(r.status, 404);
 });
 
+test('POST /requests without location -> 400 invalid_body', () => {
+  const r = create(freshApp(), { local_time: '2026-11-20 19:00' });
+  assert.deepEqual([r.status, r.body.error], [400, 'invalid_body']);
+});
+
+test('paths that are not a single-slash absolute path -> 404', () => {
+  const app = freshApp();
+  for (const path of ['//', '//x/requests', 'requests', '/requests/%2e%2e/requests']) {
+    assert.equal(call(app, 'staff-a', 'GET', path).status, 404, path);
+  }
+});
+
+test('retry by a role-less actor -> 403 missing_role whether or not the row exists', () => {
+  const app = freshApp({ overlay: true });
+  const id = create(app, { location: 'A2', local_time: '2026-11-20 19:00' }).body.id;
+  const row = app.store.notifications.list('A', { request_id: id })[0];
+  for (const nid of [row.id, 'N-999']) {
+    const r = call(app, 'norole-a', 'POST', `/notifications/${nid}/retry`);
+    assert.deepEqual([r.status, r.body.error], [403, 'missing_role']);
+  }
+});
+
+test('startServer answers 413 for an oversized body', async () => {
+  const server = startServer(freshApp(), 0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  try {
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/requests`, {
+      method: 'POST', headers: { 'x-demo-user': 'staff-a' }, body: 'x'.repeat(200 * 1024),
+    });
+    assert.equal(res.status, 413);
+    assert.equal((await res.json()).error, 'body_too_large');
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test('startServer binds to 127.0.0.1 and serves JSON', async () => {
   const server = startServer(freshApp(), 0);
   await new Promise((resolve) => server.once('listening', resolve));
