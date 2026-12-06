@@ -6,7 +6,7 @@ import {
 } from '../../../src/notify/index.js';
 import { send, sent } from '../../../src/notify/transport-stub.js';
 import { lines } from '../../../src/log/index.js';
-import { freshStore } from '../../helpers.js';
+import { freshStore, loadSeed } from '../../helpers.js';
 
 const request = (over = {}) => ({
   id: 'A-900', tenant: 'A', location: 'A2', requester: 'staff-a', status: 'pending',
@@ -183,7 +183,7 @@ test('logs contain no payloads or config', () => {
   const flow = lines.slice(start);
   assert.ok(flow.some((l) => JSON.parse(l).event === 'delivery'), 'deliveries were logged');
   for (const line of flow) {
-    for (const banned of ['local_time', '2026-11-03 19:00', 'text', 'INERT_PLACEHOLDER_NOT_A_CREDENTIAL']) {
+    for (const banned of ['local_time', '2026-11-03 19:00', 'text', loadSeed().config.API_KEY]) {
       assert.equal(line.includes(banned), false, `log line contains ${banned}: ${line}`);
     }
   }
