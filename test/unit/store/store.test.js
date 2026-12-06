@@ -1,14 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { createStore } from '../../../src/store/index.js';
 import { HttpError } from '../../../src/errors.js';
-
-const SEED_URL = new URL('../../../fixtures/solution-architect/seed.json', import.meta.url);
-const OVERLAY_URL = new URL('../../../fixtures/demo/overlay.json', import.meta.url);
-const loadSeed = () => JSON.parse(readFileSync(SEED_URL, 'utf8'));
-const loadOverlay = () => JSON.parse(readFileSync(OVERLAY_URL, 'utf8'));
-const freshStore = ({ overlay } = {}) => createStore(loadSeed(), overlay ? loadOverlay() : undefined);
+import { loadSeed, loadOverlay, freshStore } from '../../helpers.js';
 
 const newRequest = (over = {}) => ({
   id: 'A-200', location: 'A1', requester: 'staff-a', status: 'pending',

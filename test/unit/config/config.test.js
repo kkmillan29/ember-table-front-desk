@@ -1,13 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import util from 'node:util';
-import { readFileSync } from 'node:fs';
 import { loadConfig, Secret } from '../../../src/config/index.js';
+import { loadSeed } from '../../helpers.js';
 
 // The seed's config block is read at runtime; its marker value is never copied into this file.
-const seedConfig = JSON.parse(
-  readFileSync(new URL('../../../fixtures/solution-architect/seed.json', import.meta.url), 'utf8'),
-).config;
+const seedConfig = loadSeed().config;
 const seedKey = seedConfig.API_KEY;
 const ENV_KEY = 'env-supplied-test-value-7f3a';
 
