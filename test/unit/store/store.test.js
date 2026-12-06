@@ -246,6 +246,31 @@ test('a nested atomically that throws rolls back the outer step too', () => {
   assert.equal(store.requests.get('A', 'A-101').status, 'pending');
 });
 
+test('a nested atomically that throws is rolled back even when the outer fn catches the error', () => {
+  const store = freshStore();
+  store.atomically((s) => {
+    s.requests.insert('A', newRequest({ id: 'A-300' }));
+    try {
+      s.atomically(() => {
+        s.requests.update('A', 'A-101', 1, { status: 'approved' });
+        s.notifications.insertIfAbsent(newRow());
+        throw new Error('inner');
+      });
+    } catch { /* outer step carries on */ }
+  });
+  assert.equal(store.requests.get('A', 'A-101').status, 'pending');
+  assert.equal(store.requests.get('A', 'A-101').version, 1);
+  assert.deepEqual(store.notifications.listAll(), []);
+  assert.equal(store.requests.get('A', 'A-300').id, 'A-300', 'outer writes are kept');
+});
+
+test('atomically rejects an async fn before running any of it', () => {
+  const store = freshStore();
+  let ran = false;
+  assert.throws(() => store.atomically(async () => { ran = true; }), /synchronous/);
+  assert.equal(ran, false);
+});
+
 // --- deep copies ----------------------------------------------------------------
 
 test('seed objects are deep-copied: mutating the store does not mutate the fixture', () => {

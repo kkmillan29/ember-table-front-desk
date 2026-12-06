@@ -52,7 +52,6 @@ function loadState(seed, overlay) {
 
 export function createStore(seed, overlay) {
   let state = loadState(seed, overlay);
-  let depth = 0;
 
   const clock = () => new Date().toISOString();
 
@@ -178,9 +177,13 @@ export function createStore(seed, overlay) {
     locations,
     clock,
     // Runs fn(store) synchronously. If fn throws, every write made inside it is undone.
+    // Each call (nested or not) snapshots, so an inner failure is undone even when an
+    // outer fn catches the error.
     atomically(fn) {
-      const snapshot = depth === 0 ? structuredClone(state) : null;
-      depth += 1;
+      if (typeof fn !== 'function' || fn.constructor?.name === 'AsyncFunction') {
+        throw new Error('store: atomically requires a synchronous fn');
+      }
+      const snapshot = structuredClone(state);
       try {
         const result = fn(store);
         if (result && typeof result.then === 'function') {
@@ -188,10 +191,8 @@ export function createStore(seed, overlay) {
         }
         return result;
       } catch (err) {
-        if (snapshot) state = snapshot;
+        state = snapshot;
         throw err;
-      } finally {
-        depth -= 1;
       }
     },
   };
