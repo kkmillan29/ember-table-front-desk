@@ -105,6 +105,72 @@ test('secret-scan fails on a planted fake key and on the marker outside fixtures
   }
 });
 
+test('secret-scan flags unquoted env-style secrets, .env files and unreadable files', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'scan-'));
+  try {
+    const env = join(dir, 'settings.sh');
+    writeFileSync(env, `export SERVICE_API_KEY=${'abcdefghij'}${'klmnop1234'}\n`);
+    const dotenv = join(dir, '.env');
+    writeFileSync(dotenv, 'X=1\n');
+    const ref = join(dir, 'ok.sh');
+    writeFileSync(ref, 'API_KEY=$FROM_VAULT\nAPI_KEY=\n');
+    assert.equal(scan([env]), 1);
+    assert.equal(scan([dotenv]), 1);
+    assert.equal(scan([join(dir, 'missing.js')]), 1);
+    assert.equal(scan([ref]), 0);
+    assert.equal(scan(['.env.example']), 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// A scratch git repo with its own copy of the script and seed, to exercise staged mode.
+function scratchRepo(seed) {
+  const dir = mkdtempSync(join(tmpdir(), 'scanrepo-'));
+  const git = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' });
+  git('init', '-q');
+  execFileSync('mkdir', ['-p', join(dir, 'scripts'), join(dir, 'fixtures/solution-architect')]);
+  execFileSync('cp', [SCAN, join(dir, 'scripts/secret-scan.sh')]);
+  writeFileSync(join(dir, 'fixtures/solution-architect/seed.json'), JSON.stringify(seed));
+  const run = () => {
+    try {
+      execFileSync('bash', ['scripts/secret-scan.sh'], { cwd: dir, stdio: 'pipe' });
+      return 0;
+    } catch (err) {
+      return err.status;
+    }
+  };
+  return { dir, git, run };
+}
+
+test('staged mode scans files with non-ASCII names', () => {
+  const { dir, git, run } = scratchRepo(loadSeed());
+  try {
+    writeFileSync(join(dir, 'é.js'), `const k = '${'AKIA'}${'ABCDEFGHIJKLMNOP'}';\n`);
+    git('add', 'é.js');
+    assert.equal(run(), 1);
+    git('rm', '-q', '--cached', 'é.js');
+    writeFileSync(join(dir, 'ü.txt'), `${MARKER}\n`);
+    git('add', 'ü.txt', 'fixtures');
+    assert.equal(run(), 1);
+    git('rm', '-q', '--cached', 'ü.txt');
+    assert.equal(run(), 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('secret-scan refuses to pass when the seed marker cannot be read', () => {
+  const seed = loadSeed();
+  delete seed.config.API_KEY;
+  const { dir, run } = scratchRepo(seed);
+  try {
+    assert.equal(run(), 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('secret-scan allows the marker under fixtures/ and passes on src/, scripts/ and this package\'s tests', () => {
   assert.equal(scan(['fixtures/solution-architect/seed.json']), 0);
   // test/unit/notify/ (WP-09/10) currently holds literal copies of the marker; reported in
