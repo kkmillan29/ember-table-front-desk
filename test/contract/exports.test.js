@@ -35,6 +35,8 @@ test('store instance exposes exactly the §4 repositories and functions', async 
   assert.deepEqual(shape, {
     requests: ['get', 'insert', 'list', 'update'],
     notifications: ['get', 'insertIfAbsent', 'list', 'listAll', 'update'],
+    waitlist: ['get', 'insert', 'list', 'update'],
+    closures: ['insertIfAbsent', 'list'],
     users: ['get', 'list', 'update'],
     locations: ['get'],
     clock: 'fn',

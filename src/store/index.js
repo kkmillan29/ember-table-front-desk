@@ -5,6 +5,8 @@
 // - The seed is deep-copied; the fixture file is never written.
 // - Every value handed out is a copy, so callers can only change state through the repos.
 // - atomically(fn) snapshots all state and restores it if fn throws.
+// - waitlist entries carry a store-assigned, monotonically increasing seq (arrival order) and
+//   a version; closures are unique per location+date (ARCHITECTURE §12).
 import { HttpError } from '../errors.js';
 
 const copy = (v) => (v === undefined || v === null ? null : structuredClone(v));
@@ -18,6 +20,16 @@ function requireTenant(tenantId) {
 function forbidFields(patch, fields, what) {
   for (const f of fields) {
     if (patch && Object.hasOwn(patch, f)) throw new Error(`store: ${what} patch may not change ${f}`);
+  }
+}
+
+function requireString(value, what) {
+  if (typeof value !== 'string' || value === '') throw new Error(`store: ${what} is required`);
+}
+
+function requireOwnTenant(record, tenantId, what) {
+  if (record?.tenant !== undefined && record.tenant !== tenantId) {
+    throw new Error(`store: ${what} tenant does not match tenantId`);
   }
 }
 
@@ -47,6 +59,9 @@ function loadState(seed, overlay) {
     notifications: new Map(),
     notificationKeys: new Map(),
     seq: 0,
+    waitlist: new Map(),
+    waitlistSeq: 0,
+    closures: new Map(), // key `${location}:${date}` -> row
   };
 }
 
@@ -146,6 +161,76 @@ export function createStore(seed, overlay) {
     },
   });
 
+  const scopedEntry = (tenantId, id) => {
+    const e = state.waitlist.get(id);
+    return e && e.tenant === tenantId ? e : null;
+  };
+  const bySeq = (a, b) => a.seq - b.seq;
+
+  const waitlist = Object.freeze({
+    insert(tenantId, entry) {
+      requireTenant(tenantId);
+      requireOwnTenant(entry, tenantId, 'waitlist entry');
+      requireString(entry?.location, 'waitlist entry location');
+      state.waitlistSeq += 1;
+      const seq = state.waitlistSeq;
+      const id = entry.id ?? `W-${seq}`;
+      requireString(id, 'waitlist entry id');
+      if (state.waitlist.has(id)) throw new HttpError(409, 'conflict', 'waitlist entry id already exists');
+      const record = { ...structuredClone(entry), id, tenant: tenantId, seq, version: 1 };
+      state.waitlist.set(id, record);
+      return copy(record);
+    },
+    get(tenantId, id) {
+      requireTenant(tenantId);
+      return copy(scopedEntry(tenantId, id));
+    },
+    list(tenantId, filter) {
+      requireTenant(tenantId);
+      return [...state.waitlist.values()]
+        .filter((e) => e.tenant === tenantId && matches(e, filter))
+        .sort(bySeq)
+        .map(copy);
+    },
+    update(tenantId, id, expectedVersion, patch) {
+      requireTenant(tenantId);
+      forbidFields(patch, ['id', 'tenant', 'location', 'seq', 'version'], 'waitlist');
+      const current = scopedEntry(tenantId, id);
+      if (!current) throw new HttpError(404, 'not_found', 'waitlist entry not found');
+      if (current.version !== expectedVersion) {
+        throw new HttpError(409, 'conflict', 'waitlist entry was changed by someone else');
+      }
+      const next = { ...current, ...structuredClone(patch ?? {}), version: current.version + 1 };
+      state.waitlist.set(id, next);
+      return copy(next);
+    },
+  });
+
+  const closures = Object.freeze({
+    insertIfAbsent(tenantId, row) {
+      requireTenant(tenantId);
+      requireOwnTenant(row, tenantId, 'closure');
+      requireString(row?.location, 'closure location');
+      requireString(row?.date, 'closure date');
+      const key = `${row.location}:${row.date}`;
+      const existing = state.closures.get(key);
+      if (existing) {
+        if (existing.tenant !== tenantId) throw new Error('store: closure key collides across tenants');
+        return { row: copy(existing), inserted: false };
+      }
+      state.seq += 1;
+      const record = { created_at: clock(), ...structuredClone(row), id: row.id ?? `C-${state.seq}`, tenant: tenantId };
+      state.closures.set(key, record);
+      return { row: copy(record), inserted: true };
+    },
+    list(tenantId, filter) {
+      requireTenant(tenantId);
+      return [...state.closures.values()]
+        .filter((c) => c.tenant === tenantId && matches(c, filter))
+        .map(copy);
+    },
+  });
+
   const users = Object.freeze({
     get(id) {
       return copy(state.users.get(id));
@@ -173,6 +258,8 @@ export function createStore(seed, overlay) {
   const store = {
     requests,
     notifications,
+    waitlist,
+    closures,
     users,
     locations,
     clock,
