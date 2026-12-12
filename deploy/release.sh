@@ -49,10 +49,11 @@ fi
 
 prev=""; [ -L "$APP/current" ] && prev=$(readlink -f "$APP/current")
 ln -sfn "$REL" "$APP/current.new" && mv -Tf "$APP/current.new" "$APP/current"
-restart_app
+# A failed restart must not exit before the switch-back below, so don't let set -e stop us here.
+restart_app || echo "restart failed; the smoke test below will switch back" >&2
 
 for i in $(seq 1 20); do
-  if curl -fsS -H 'x-test-user: staff-a' "http://127.0.0.1:$PORT/requests" >/dev/null 2>&1; then
+  if curl -fsS -H 'x-demo-user: staff-a' "http://127.0.0.1:$PORT/requests" >/dev/null 2>&1; then
     echo "live: $SHA (previous: ${prev:-none})"
     ls -1dt "$APP"/releases/* | tail -n +6 | xargs -r rm -rf   # keep the last 5 releases
     exit 0
@@ -63,6 +64,6 @@ done
 echo "smoke test failed; switching back to ${prev:-nothing}" >&2
 if [ -n "$prev" ] && [ "$prev" != "$REL" ]; then
   ln -sfn "$prev" "$APP/current.new" && mv -Tf "$APP/current.new" "$APP/current"
-  restart_app
+  restart_app || true
 fi
 exit 1

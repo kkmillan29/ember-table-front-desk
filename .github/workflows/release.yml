@@ -80,7 +80,7 @@ jobs:
     steps:
       - name: HTTPS works with a valid certificate
         run: |
-          curl -fsS --retry 10 --retry-delay 3 --retry-all-errors -H 'x-test-user: staff-a' "$PUBLIC_URL/requests" >/dev/null
+          curl -fsS --retry 10 --retry-delay 3 --retry-all-errors -H 'x-demo-user: staff-a' "$PUBLIC_URL/requests" >/dev/null
       - name: Plain HTTP redirects to HTTPS
         run: |
           code=$(curl -s -o /dev/null -w '%{http_code}' "http://54-146-122-43.sslip.io/")
