@@ -61,7 +61,7 @@ function loadState(seed, overlay) {
     seq: 0,
     waitlist: new Map(),
     waitlistSeq: 0,
-    closures: new Map(), // closureKey(tenant, location, date) -> row
+    closures: new Map(), // JSON.stringify([tenant, location, date]) -> row
   };
 }
 
