@@ -5,9 +5,25 @@ set -euo pipefail
 SHA="$1"
 APP=/opt/ember-front-desk
 REL="$APP/releases/$SHA"
-CONF=/etc/ember-front-desk/release.conf   # SERVICE=..., PORT=...
-SERVICE=ember-front-desk; PORT=3000
+CONF=/etc/ember-front-desk/release.conf   # MANAGER=pm2|systemd, SERVICE=..., PORT=...
+MANAGER=systemd; SERVICE=ember-front-desk; PORT=3000
 [ -f "$CONF" ] && . "$CONF"
+
+restart_app() {
+  if [ "$MANAGER" = pm2 ]; then
+    # App env (restricted DB login, PORT) comes from app.env, never from migrate.env.
+    ( set -a; . /etc/ember-front-desk/app.env; set +a
+      pm2 delete "$SERVICE" >/dev/null 2>&1 || true
+      pm2 start "$APP/current/deploy/ecosystem.config.cjs" --update-env
+      pm2 save >/dev/null )
+  else
+    sudo /usr/bin/systemctl restart "$SERVICE"
+  fi
+}
+reload_proxy() {
+  if [ "$MANAGER" = pm2 ]; then sudo caddy reload --config /etc/caddy/Caddyfile
+  else sudo /usr/bin/systemctl reload caddy; fi
+}
 
 exec 9>"$APP/.release.lock"
 flock -n 9 || { echo "another release is running" >&2; exit 1; }
@@ -28,12 +44,12 @@ fi
 if ! cmp -s deploy/Caddyfile /etc/caddy/Caddyfile; then
   caddy validate --adapter caddyfile --config deploy/Caddyfile
   sudo /usr/bin/install -m 0644 "$APP/releases/$SHA/deploy/Caddyfile" /etc/caddy/Caddyfile
-  sudo /usr/bin/systemctl reload caddy
+  reload_proxy
 fi
 
-prev=$(readlink -f "$APP/current" 2>/dev/null || true)
+prev=""; [ -L "$APP/current" ] && prev=$(readlink -f "$APP/current")
 ln -sfn "$REL" "$APP/current.new" && mv -Tf "$APP/current.new" "$APP/current"
-sudo /usr/bin/systemctl restart "$SERVICE"
+restart_app
 
 for i in $(seq 1 20); do
   if curl -fsS -H 'x-test-user: staff-a' "http://127.0.0.1:$PORT/requests" >/dev/null 2>&1; then
@@ -47,6 +63,6 @@ done
 echo "smoke test failed; switching back to ${prev:-nothing}" >&2
 if [ -n "$prev" ] && [ "$prev" != "$REL" ]; then
   ln -sfn "$prev" "$APP/current.new" && mv -Tf "$APP/current.new" "$APP/current"
-  sudo /usr/bin/systemctl restart "$SERVICE"
+  restart_app
 fi
 exit 1
