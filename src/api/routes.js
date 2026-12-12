@@ -4,6 +4,8 @@ import { HttpError } from '../errors.js';
 import * as authz from '../authz/index.js';
 import * as notify from '../notify/index.js';
 import * as requests from '../requests/index.js';
+import * as waitlist from '../waitlist/index.js';
+import * as closures from '../closures/index.js';
 
 function notificationRead(store, actor, query) {
   if (authz.check(actor, 'notification.read', { tenant: actor.tenant }).reason === 'missing_role') {
@@ -47,4 +49,13 @@ export const ROUTES = Object.freeze([
   ['GET', /^\/notifications$/, (c) => notificationRead(c.store, c.actor, c.query)],
   ['POST', /^\/notifications\/([^/]+)\/retry$/, (c) => notificationRetry(c.store, c.actor, c.params[0])],
   ['PUT', /^\/me\/notification-destination$/, (c) => setDestination(c.store, c.actor, c.body)],
+  // §12 waitlist and closures. The services authorize; routes only shape the response.
+  ['POST', /^\/locations\/([^/]+)\/waitlist$/,
+    (c) => ({ status: 201, body: { entry: waitlist.add(c.store, c.actor, c.params[0], c.body) } })],
+  ['GET', /^\/locations\/([^/]+)\/waitlist$/, (c) => ok({ waitlist: waitlist.list(c.store, c.actor, c.params[0]) })],
+  ['POST', /^\/waitlist\/([^/]+)\/seated$/, (c) => ok(waitlist.mark(c.store, c.actor, c.params[0], 'seated'))],
+  ['POST', /^\/waitlist\/([^/]+)\/left$/, (c) => ok(waitlist.mark(c.store, c.actor, c.params[0], 'left'))],
+  ['POST', /^\/locations\/([^/]+)\/closures$/,
+    (c) => ({ status: 201, body: { closure: closures.add(c.store, c.actor, c.params[0], c.body) } })],
+  ['GET', /^\/locations\/([^/]+)\/closures$/, (c) => ok({ closures: closures.list(c.store, c.actor, c.params[0]) })],
 ]);

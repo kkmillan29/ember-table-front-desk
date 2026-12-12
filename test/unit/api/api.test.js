@@ -219,3 +219,24 @@ test('startServer binds to 127.0.0.1 and serves JSON', async () => {
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+// wp-15-16-w0: §12 routes are registered. Unmatched paths are 404 before identity runs, so a
+// 401 without a header proves the route matched; this stays true once the features land.
+test('§12 waitlist and closure routes are routed through identity', () => {
+  const app = freshApp();
+  const routed = [
+    ['POST', '/locations/A1/waitlist'], ['GET', '/locations/A1/waitlist'],
+    ['POST', '/waitlist/W-1/seated'], ['POST', '/waitlist/W-1/left'],
+    ['POST', '/locations/A1/closures'], ['GET', '/locations/A1/closures'],
+  ];
+  for (const [method, path] of routed) {
+    assert.equal(call(app, null, method, path).status, 401, `${method} ${path}`);
+  }
+  const unrouted = [
+    ['DELETE', '/locations/A1/waitlist'], ['GET', '/waitlist/W-1/seated'], ['POST', '/waitlist/W-1/gone'],
+    ['POST', '/locations/A1/waitlist/extra'], ['PUT', '/locations/A1/closures'], ['POST', '/waitlist/W-1'],
+  ];
+  for (const [method, path] of unrouted) {
+    assert.equal(call(app, null, method, path).status, 404, `${method} ${path}`);
+  }
+});
