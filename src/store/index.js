@@ -61,7 +61,7 @@ function loadState(seed, overlay) {
     seq: 0,
     waitlist: new Map(),
     waitlistSeq: 0,
-    closures: new Map(), // key `${location}:${date}` -> row
+    closures: new Map(), // closureKey(tenant, location, date) -> row
   };
 }
 
@@ -212,14 +212,13 @@ export function createStore(seed, overlay) {
       requireOwnTenant(row, tenantId, 'closure');
       requireString(row?.location, 'closure location');
       requireString(row?.date, 'closure date');
-      const key = `${row.location}:${row.date}`;
+      // One closure per location+date. JSON-encoded so ':' in either part cannot collide, and
+      // scoped by tenant so another tenant's row is never returned or revealed.
+      const key = JSON.stringify([tenantId, row.location, row.date]);
       const existing = state.closures.get(key);
-      if (existing) {
-        if (existing.tenant !== tenantId) throw new Error('store: closure key collides across tenants');
-        return { row: copy(existing), inserted: false };
-      }
+      if (existing) return { row: copy(existing), inserted: false };
       state.seq += 1;
-      const record = { created_at: clock(), ...structuredClone(row), id: row.id ?? `C-${state.seq}`, tenant: tenantId };
+      const record = { ...structuredClone(row), id: row.id ?? `C-${state.seq}`, tenant: tenantId, created_at: clock() };
       state.closures.set(key, record);
       return { row: copy(record), inserted: true };
     },

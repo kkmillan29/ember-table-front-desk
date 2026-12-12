@@ -107,8 +107,11 @@ test('closures are tenant-isolated', () => {
   assert.deepEqual(store.closures.list('B'), []);
   assert.deepEqual(store.closures.list('B', { location: 'A1' }), []);
   assert.throws(() => store.closures.insertIfAbsent('A', closure({ tenant: 'B' })), /tenant/);
-  // The same location+date under another tenant never returns tenant A's row.
-  assert.throws(() => store.closures.insertIfAbsent('B', closure()), /tenant/);
+  // The same location+date under another tenant never returns or reveals tenant A's row.
+  const b = store.closures.insertIfAbsent('B', closure());
+  assert.equal(b.inserted, true);
+  assert.equal(b.row.tenant, 'B');
+  assert.equal(store.closures.list('A').length, 1);
 });
 
 test('closures.list filters by field', () => {
@@ -152,4 +155,25 @@ test('atomically restores waitlist, closures and the seq counter when fn throws'
   assert.deepEqual(store.closures.list('A'), []);
   const after = store.waitlist.insert('A', entry());
   assert.ok(after.seq > before.seq);
+});
+
+test('closure keys cannot collide through ":" in location or date', () => {
+  const store = freshStore();
+  const a = store.closures.insertIfAbsent('A', { location: 'A1:2026', date: '12-25' });
+  const b = store.closures.insertIfAbsent('A', { location: 'A1', date: '2026:12-25' });
+  assert.equal(a.inserted, true);
+  assert.equal(b.inserted, true);
+  assert.equal(store.closures.list('A').length, 2);
+  // The same crafted pair from another tenant is its own row, not an error or tenant A's row.
+  const c = store.closures.insertIfAbsent('B', { location: 'A1:2026', date: '12-25' });
+  assert.equal(c.inserted, true);
+  assert.equal(c.row.tenant, 'B');
+  assert.deepEqual(store.closures.list('A').map((r) => r.id).sort(), [a.row.id, b.row.id].sort());
+});
+
+test('closures.insertIfAbsent sets created_at itself; the row cannot supply it', () => {
+  const store = freshStore();
+  const { row } = store.closures.insertIfAbsent('A', closure({ created_at: '1999-01-01T00:00:00.000Z' }));
+  assert.notEqual(row.created_at, '1999-01-01T00:00:00.000Z');
+  assert.ok(!Number.isNaN(Date.parse(row.created_at)));
 });
