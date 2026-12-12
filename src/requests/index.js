@@ -6,6 +6,7 @@ import { HttpError } from '../errors.js';
 import * as authz from '../authz/index.js';
 import * as time from '../time/index.js';
 import * as notify from '../notify/index.js';
+import * as closures from '../closures/index.js';
 import { log } from '../log/index.js';
 import { assertBody, timeError, dispatchAfterCommit, loadOr404 } from './shared.js';
 
@@ -37,6 +38,7 @@ export function create(store, actor, rawBody) {
   const localTime = body.local_time;
   const result = time.resolveLocalTime(localTime, loc.zone, offset);
   if (result.kind !== 'resolved') throw timeError(result);
+  closures.assertOpen(store, loc, result);
 
   const record = {
     id: `R-${randomUUID()}`,
