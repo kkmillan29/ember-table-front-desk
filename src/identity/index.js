@@ -3,7 +3,7 @@
 // locations) comes from the store record. No body, query or other header is consulted.
 import { HttpError } from '../errors.js';
 
-const ROLES = Object.freeze(['staff', 'manager']);
+const ROLES = Object.freeze(['staff', 'manager', 'owner']);
 
 const unauthenticated = () => new HttpError(401, 'unauthenticated');
 
