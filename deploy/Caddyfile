@@ -1,0 +1,6 @@
+# Public HTTPS for the front desk. Caddy gets a Let's Encrypt certificate for this
+# name automatically and redirects plain HTTP to HTTPS.
+54-146-122-43.sslip.io {
+	encode gzip
+	reverse_proxy 127.0.0.1:3000
+}

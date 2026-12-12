@@ -1,0 +1,77 @@
+name: release
+run-name: release ${{ inputs.sha }}
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Full 40-character commit SHA on main to release"
+        required: true
+
+# Read-only token: nothing here writes to GitHub. Deployment goes over SSH.
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+# One release at a time; a second run waits instead of killing the first.
+concurrency:
+  group: production-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    env:
+      SHA: ${{ inputs.sha }}
+      GH_TOKEN: ${{ github.token }}
+      PUBLIC_URL: https://54-146-122-43.sslip.io
+    steps:
+      - name: Validate input
+        run: '[[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Give the full 40-character SHA"; exit 1; }'
+
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+
+      - name: Commit is on main and came from a merged pull request
+        run: |
+          git merge-base --is-ancestor "$SHA" origin/main || { echo "::error::$SHA is not on main"; exit 1; }
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" --jq '[.[]|select(.merged_at!=null)][0].number // empty')
+          [ -n "$pr" ] || { echo "::error::No merged pull request contains $SHA"; exit 1; }
+          echo "Commit came from PR #$pr"
+          if [ "${{ vars.REQUIRE_APPROVAL }}" = "true" ]; then
+            n=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr/reviews" --jq '[.[]|select(.state=="APPROVED")]|length')
+            [ "$n" -ge 1 ] || { echo "::error::PR #$pr has no approving review"; exit 1; }
+          fi
+
+      - name: CI passed on this exact commit
+        run: |
+          n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success" --jq '.total_count')
+          [ "$n" -ge 1 ] || { echo "::error::CI has not passed on $SHA"; exit 1; }
+
+      - name: Package exactly that commit
+        run: git archive --format=tar.gz -o release.tgz "$SHA"
+
+      - name: SSH setup
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Install, migrate, switch, restart, smoke test (on the server)
+        env:
+          TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
+        run: |
+          scp release.tgz "$TARGET:/tmp/release-$SHA.tgz"
+          ssh "$TARGET" "set -e; d=/opt/ember-front-desk/releases/$SHA; rm -rf \$d; mkdir -p \$d; tar -xzf /tmp/release-$SHA.tgz -C \$d; rm /tmp/release-$SHA.tgz; bash \$d/deploy/release.sh $SHA"
+
+      - name: Public HTTPS smoke test
+        run: |
+          curl -fsS --retry 10 --retry-delay 3 --retry-all-errors -H 'x-test-user: staff-a' "$PUBLIC_URL/requests" >/dev/null
+          code=$(curl -s -o /dev/null -w '%{http_code}' "http://54-146-122-43.sslip.io/")
+          [ "$code" = "308" ] || [ "$code" = "301" ] || { echo "::error::HTTP did not redirect (got $code)"; exit 1; }
+          echo "Live over HTTPS: $SHA"
