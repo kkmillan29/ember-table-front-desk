@@ -9,13 +9,15 @@ import { HttpError } from '../../../src/errors.js';
 import { freshStore } from '../../helpers.js';
 
 const store = freshStore({ overlay: true });
-const USERS = store.users.list().map((u) => u.id); // every seed user + norole-a
+const USERS = store.users.list().map((u) => u.id); // every seed user + norole-a + owner-a
 const actorOf = (id) => resolveActor({ 'x-demo-user': id }, store);
 const LOCATIONS = { A1: 'A', A2: 'A', A3: 'A', B1: 'B' };
 const OTHER = 'someone-else';
 
 // §3.3 per role. 'loc' = resource.location ∈ actor.locations else wrong_location;
 // 'own:<field>' = resource[field] === actor.id else not_owner; 'deny:<reason>'.
+// 'tenant' = any location of the actor's own tenant (owner, §12); a resource with no
+// location is still wrong_location. A role missing from a row is role_not_allowed.
 // notification.read for managers is location-only (§3.3; user decision, see handoff).
 const SPEC = {
   'request.create': { staff: 'loc', manager: 'loc' },
@@ -25,17 +27,27 @@ const SPEC = {
   'notification.read': { staff: 'own:recipient', manager: 'loc' },
   'notification.retry': { staff: 'deny:role_not_allowed', manager: 'loc' },
   'destination.set': { staff: 'own:userId', manager: 'own:userId' },
-  'overview.read': { staff: 'deny:needs_clarification', manager: 'deny:needs_clarification' },
+  'overview.read': {
+    staff: 'deny:needs_clarification', manager: 'deny:needs_clarification', owner: 'deny:needs_clarification',
+  },
+  // §12 waitlist and closures.
+  'waitlist.add': { staff: 'loc', manager: 'loc', owner: 'tenant' },
+  'waitlist.read': { staff: 'loc', manager: 'loc', owner: 'tenant' },
+  'waitlist.update': { staff: 'loc', manager: 'loc', owner: 'tenant' },
+  'closure.create': { staff: 'deny:role_not_allowed', manager: 'loc', owner: 'tenant' },
+  'closure.read': { staff: 'loc', manager: 'loc', owner: 'tenant' },
 };
 const ACTIONS = [...Object.keys(SPEC), 'request.delete'];
 
 function expected(actor, action, res) {
   if (actor.role === null) return 'missing_role';
-  const rule = SPEC[action]?.[actor.role];
-  if (!rule) return 'unknown_action';
+  if (!SPEC[action]) return 'unknown_action';
   if (res.tenant !== actor.tenant) return 'wrong_tenant';
+  const rule = SPEC[action][actor.role];
+  if (!rule) return 'role_not_allowed';
   const [kind, arg] = rule.split(':');
   if (kind === 'deny') return arg;
+  if (kind === 'tenant') return typeof res.location === 'string' && res.location !== '' ? 'allow' : 'wrong_location';
   if (kind === 'loc') return actor.locations.includes(res.location) ? 'allow' : 'wrong_location';
   return res[arg] === actor.id ? 'allow' : 'not_owner';
 }
@@ -48,6 +60,11 @@ function resourcesFor(actorId, action) {
     switch (action) {
       case 'request.create':
       case 'notification.retry':
+      case 'waitlist.add':
+      case 'waitlist.read':
+      case 'waitlist.update':
+      case 'closure.create':
+      case 'closure.read':
         out.push({ tenant, location });
         break;
       case 'notification.read':
@@ -85,7 +102,7 @@ const show = (r) => {
 };
 
 test('matrix: check matches §3.3 for every user, action and location', () => {
-  assert.ok(USERS.includes('norole-a') && USERS.length === 6, `users: ${USERS}`);
+  assert.ok(USERS.includes('norole-a') && USERS.includes('owner-a') && USERS.length === 7, `users: ${USERS}`);
   for (const row of ROWS) {
     const got = check(row.actor, row.action, row.resource);
     const gotOutcome = got.allow ? 'allow' : got.reason;
@@ -217,4 +234,60 @@ test('a missing or forged actor is denied', () => {
   assert.equal(check(undefined, 'request.read', req('A1')).reason, 'missing_role');
   const forged = { id: 'x', tenant: 'A', role: 'admin', locations: ['A1'] };
   assert.equal(check(forged, 'request.decide', req('A1')).reason, 'missing_role');
+});
+
+// ---- wp-15-16-w0: owner role, waitlist and closures (§12) ----
+
+const at = (location, tenant = LOCATIONS[location]) => ({ tenant, location });
+const WAITLIST_CLOSURE = ['waitlist.add', 'waitlist.read', 'waitlist.update', 'closure.create', 'closure.read'];
+
+test('owner is tenant-wide for waitlist and closures, even at a location not in its list', () => {
+  const owner = actorOf('owner-a');
+  assert.equal(owner.role, 'owner');
+  const narrow = { id: 'owner-x', tenant: 'A', role: 'owner', locations: [] };
+  for (const action of WAITLIST_CLOSURE) {
+    for (const loc of ['A1', 'A2', 'A3']) {
+      assert.equal(authorize(owner, action, at(loc)), undefined, `${action} ${loc}`);
+      assert.equal(check(narrow, action, at(loc)).allow, true, `${action} ${loc}`);
+    }
+  }
+});
+
+test('owner of tenant A gets 404 at a tenant B location', () => {
+  const owner = actorOf('owner-a');
+  for (const action of WAITLIST_CLOSURE) {
+    assert.throws(() => authorize(owner, action, at('B1')), denied(404, 'not_found'), action);
+  }
+});
+
+test('owner still needs a location on the resource (default deny)', () => {
+  const owner = actorOf('owner-a');
+  for (const action of WAITLIST_CLOSURE) {
+    assert.deepEqual(check(owner, action, { tenant: 'A' }), { allow: false, reason: 'wrong_location' }, action);
+    assert.deepEqual(check(owner, action, { tenant: 'A', location: '' }), { allow: false, reason: 'wrong_location' }, action);
+  }
+});
+
+test('owner gets nothing outside §12 that it was not given', () => {
+  const owner = actorOf('owner-a');
+  for (const action of ['request.create', 'request.read', 'request.clarify', 'request.decide',
+    'notification.read', 'notification.retry']) {
+    assert.deepEqual(check(owner, action, req('A1', 'owner-a')), { allow: false, reason: 'role_not_allowed' }, action);
+  }
+  assert.equal(check(owner, 'overview.read', { tenant: 'A' }).reason, 'needs_clarification');
+});
+
+test('staff may use the waitlist and read closures at own locations but never create a closure', () => {
+  const a = actorOf('staff-a');
+  for (const action of ['waitlist.add', 'waitlist.read', 'waitlist.update', 'closure.read']) {
+    assert.equal(check(a, action, at('A1')).allow, true, action);
+    assert.deepEqual(check(a, action, at('A3')), { allow: false, reason: 'wrong_location' }, action);
+  }
+  assert.throws(() => authorize(a, 'closure.create', at('A1')), denied(403, 'role_not_allowed'));
+});
+
+test('manager creates closures only at own locations', () => {
+  assert.equal(authorize(actorOf('manager-a1'), 'closure.create', at('A1')), undefined);
+  assert.throws(() => authorize(actorOf('manager-a1'), 'closure.create', at('A2')), denied(403, 'wrong_location'));
+  assert.throws(() => authorize(actorOf('manager-b'), 'closure.create', at('A1')), denied(404, 'not_found'));
 });

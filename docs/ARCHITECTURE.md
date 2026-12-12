@@ -212,3 +212,51 @@ No notes, guest details, other recipients' ids or config values are put in paylo
 ## 11. Repo structure, ownership, agent rules
 
 See `REPO-STRUCTURE.md` (folders and owners) and `AGENT-RULES.md` (the rules file every agent works under; copied into the build repo as `CLAUDE.md`).
+
+## 12. Waitlist and closures
+
+Contracts fixed by wave 0 (`wp-15-16-w0`) so the waitlist and closures packages can be built in their own folders (`src/waitlist/`, `src/closures/`) without touching shared files. Until they land, every service function below answers `501 not_implemented`, and `closures.assertOpen` is a no-op.
+
+### Roles
+
+`owner` is a tenant-wide role: allowed at **any location of its own tenant**, whatever its `locations[]` says. Like every role it comes only from the store record (§3.1); a resource from another tenant is still 404. The demo overlay adds `owner-a` (tenant A, `["A1","A2","A3"]`). `owner` has no request or notification rights, so it gets no approval alerts; `overview.read` stays `needs_clarification` for owners too.
+
+| Action | staff | manager | owner | no role |
+|---|---|---|---|---|
+| `waitlist.add` at location L | if L ∈ own locations | if L ∈ own locations | any L in own tenant | deny |
+| `waitlist.read` at L | if L ∈ own locations | if L ∈ own locations | any L in own tenant | deny |
+| `waitlist.update` (seat / left) at L | if L ∈ own locations | if L ∈ own locations | any L in own tenant | deny |
+| `closure.create` at L | **deny** (`role_not_allowed`) | if L ∈ own locations | any L in own tenant | deny |
+| `closure.read` at L | if L ∈ own locations | if L ∈ own locations | any L in own tenant | deny |
+| every §3.3 action | as §3.3 | as §3.3 | deny (`role_not_allowed`), except `overview.read` → `needs_clarification` | deny |
+
+Evaluation order is unchanged (§3.3): `missing_role` → `unknown_action` → `wrong_tenant` → role → location. The resource for these actions is `{tenant: location.tenant, location: location.id}` from the location register (for an entry, the entry's own `tenant`/`location`). An unknown location id is authorized as `{}` → 404, as in `requests.create`. A resource with no location is denied `wrong_location`, for owners too.
+
+### Store
+
+| Repo | Functions |
+|---|---|
+| `waitlist` | `insert(t, entry)` → row with store-assigned `seq` (monotonically increasing, arrival order) and `version: 1`, `id` generated as `W-<n>` if absent; `get(t, id)` → row or `null`; `list(t, filter)` sorted by `seq` ascending; `update(t, id, expectedVersion, patch)` → stale version `409 conflict`, missing / other tenant `404 not_found`; the patch may not change `id`, `tenant`, `location`, `seq` or `version` |
+| `closures` | `insertIfAbsent(t, row)` keyed by `${location}:${date}` → `{row, inserted}` (a duplicate returns the existing row with `inserted: false`); `list(t, filter)` |
+
+Both take `tenantId` first, return `null` / `[]` for another tenant's rows, hand out copies, and are covered by `atomically()` snapshot/restore.
+
+### HTTP surface
+
+Bodies go through the same parser as every route: a body containing `id`, `tenant`, `requester`, `status`, `decided_by` or `role` is `400 field_not_allowed`.
+
+| Route | Service | Success | Main errors |
+|---|---|---|---|
+| `POST /locations/:id/waitlist` | `waitlist.add(store, actor, locationId, body)` → entry | `201 {entry}` | 400 `invalid_body` / `field_not_allowed`, 401, 403, 404 `not_found` |
+| `GET /locations/:id/waitlist` | `waitlist.list(store, actor, locationId)` → entries in `seq` order | `200 {waitlist: [...]}` | 401, 403, 404 |
+| `POST /waitlist/:id/seated` | `waitlist.mark(store, actor, entryId, 'seated')` → `{entry}` | `200 {entry}` | 401, 403, 404, 409 `not_waiting`, 409 `conflict` |
+| `POST /waitlist/:id/left` | `waitlist.mark(store, actor, entryId, 'left')` → `{entry}` | `200 {entry}` | 401, 403, 404, 409 `not_waiting`, 409 `conflict` |
+| `POST /locations/:id/closures` | `closures.add(store, actor, locationId, body)` → closure row | `201 {closure}` | 400 `invalid_date`, 401, 403, 404 |
+| `GET /locations/:id/closures` | `closures.list(store, actor, locationId)` → rows | `200 {closures: [...]}` | 401, 403, 404 |
+| `POST /requests` (existing) | `requests.create` calls `closures.assertOpen(store, location, resolvedTime)` right after the local time resolves | unchanged | adds **422 `location_closed`** when the location is closed on that local date |
+
+`assertOpen` receives the location register row and the resolved time `{kind:'resolved', utc, offset}`. The closed-day test must use the **local** date of `utc` in `location.zone` (for example the date part of `time.formatForZone(utc, location.zone)`), never the UTC date: `2026-12-24 23:30` at A2 is `2026-12-25T04:30Z`. It returns `undefined` when open.
+
+### Privacy
+
+Guest names (and any other guest detail on a waitlist entry) are **never logged**: audit events carry ids, actions and results only, as in §8. They are also never put in notification payloads.

@@ -13,6 +13,8 @@ const CONTRACT = {
   'src/requests/index.js': ['clarify', 'create', 'decide', 'get', 'list'],
   'src/notify/index.js': ['deliver', 'dispatchPending', 'enqueue', 'recipientsFor', 'render', 'retry', 'setDestination'],
   'src/api/index.js': ['createApp', 'startServer'],
+  'src/waitlist/index.js': ['add', 'list', 'mark'],
+  'src/closures/index.js': ['add', 'assertOpen', 'list'],
 };
 
 for (const [path, names] of Object.entries(CONTRACT)) {
@@ -35,6 +37,8 @@ test('store instance exposes exactly the §4 repositories and functions', async 
   assert.deepEqual(shape, {
     requests: ['get', 'insert', 'list', 'update'],
     notifications: ['get', 'insertIfAbsent', 'list', 'listAll', 'update'],
+    waitlist: ['get', 'insert', 'list', 'update'],
+    closures: ['insertIfAbsent', 'list'],
     users: ['get', 'list', 'update'],
     locations: ['get'],
     clock: 'fn',

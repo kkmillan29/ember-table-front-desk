@@ -60,9 +60,11 @@ test('overlay users are appended to users; without overlay they are absent', () 
   assert.equal(freshStore().users.get('norole-a'), null);
   const store = freshStore({ overlay: true });
   const ids = store.users.list().map((u) => u.id);
-  assert.equal(ids.at(-1), 'norole-a');
-  assert.equal(ids.length, 6);
+  assert.deepEqual(ids.slice(-2), ['norole-a', 'owner-a']);
+  assert.equal(ids.length, 7);
   assert.equal(store.users.get('norole-a').role, undefined);
+  assert.equal(freshStore().users.get('owner-a'), null);
+  assert.deepEqual(store.users.get('owner-a'), { id: 'owner-a', tenant: 'A', role: 'owner', locations: ['A1', 'A2', 'A3'] });
 });
 
 test('an overlay user that duplicates a seed user id is refused', () => {

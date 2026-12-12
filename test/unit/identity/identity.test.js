@@ -56,3 +56,13 @@ test('resolveActor returns a copy the caller cannot use to change the store', ()
   assert.throws(() => { actor.locations.push('A3'); }, TypeError);
   assert.deepEqual(store.users.get('staff-a').locations, ['A1', 'A2']);
 });
+
+test('owner is an accepted role; locations still come from the store record', () => {
+  const store = freshStore({ overlay: { users: [{ id: 'own-a', tenant: 'A', role: 'owner', locations: ['A1', 'A2', 'A3'] }] } });
+  const actor = resolveActor({ 'x-demo-user': 'own-a', 'x-role': 'manager', tenant: 'B' }, store);
+  assert.deepEqual(actor, { id: 'own-a', tenant: 'A', role: 'owner', locations: ['A1', 'A2', 'A3'] });
+  // Case matters: only the exact role names are accepted.
+  const odd = resolveActor({ 'x-demo-user': 'odd-a' },
+    freshStore({ overlay: { users: [{ id: 'odd-a', tenant: 'A', role: 'Owner', locations: ['A1'] }] } }));
+  assert.equal(odd.role, null);
+});

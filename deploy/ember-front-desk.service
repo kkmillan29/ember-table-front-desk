@@ -1,0 +1,19 @@
+# Only used if the server does not already have the service you were given.
+[Unit]
+Description=Ember Table front desk
+After=network.target
+
+[Service]
+User=ember
+Group=ember
+WorkingDirectory=/opt/ember-front-desk/current
+EnvironmentFile=/etc/ember-front-desk/app.env
+ExecStart=/usr/bin/node src/server.js
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
