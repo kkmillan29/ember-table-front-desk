@@ -7,26 +7,28 @@ on:
         description: "Full 40-character commit SHA on main to release"
         required: true
 
-# Read-only token: nothing here writes to GitHub. Deployment goes over SSH.
+# Read-only token. Nothing in this workflow writes to GitHub.
 permissions:
   contents: read
   actions: read
   pull-requests: read
 
-# One release at a time; a second run waits instead of killing the first.
+# One release at a time; a second run waits instead of cancelling the first.
 concurrency:
   group: production-release
   cancel-in-progress: false
 
+env:
+  SHA: ${{ inputs.sha }}
+  PUBLIC_URL: https://54-146-122-43.sslip.io
+
 jobs:
-  release:
+  # 1. Gate: runs on GitHub's machines, decides whether this commit may be released.
+  verify:
     runs-on: ubuntu-latest
-    environment: production
-    timeout-minutes: 20
+    timeout-minutes: 5
     env:
-      SHA: ${{ inputs.sha }}
       GH_TOKEN: ${{ github.token }}
-      PUBLIC_URL: https://54-146-122-43.sslip.io
     steps:
       - name: Validate input
         run: '[[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Give the full 40-character SHA"; exit 1; }'
@@ -50,28 +52,37 @@ jobs:
           n=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success" --jq '.total_count')
           [ "$n" -ge 1 ] || { echo "::error::CI has not passed on $SHA"; exit 1; }
 
-      - name: Package exactly that commit
-        run: git archive --format=tar.gz -o release.tgz "$SHA"
+  # 2. Deploy: runs ON the server through a self-hosted runner (the server's SSH sits behind
+  #    a gateway, so the runner pulls the job over outbound HTTPS instead of us pushing over SSH).
+  deploy:
+    needs: verify
+    runs-on: [self-hosted, ember-prod]
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.sha }}", persist-credentials: false }
 
-      - name: SSH setup
-        env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+      - name: Unpack exactly that commit into its own release folder
         run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          d=/opt/ember-front-desk/releases/$SHA
+          rm -rf "$d" && mkdir -p "$d"
+          tar --exclude=.git -cf - . | tar -xf - -C "$d"
 
-      - name: Install, migrate, switch, restart, smoke test (on the server)
-        env:
-          TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
-        run: |
-          scp release.tgz "$TARGET:/tmp/release-$SHA.tgz"
-          ssh "$TARGET" "set -e; d=/opt/ember-front-desk/releases/$SHA; rm -rf \$d; mkdir -p \$d; tar -xzf /tmp/release-$SHA.tgz -C \$d; rm /tmp/release-$SHA.tgz; bash \$d/deploy/release.sh $SHA"
+      - name: Install, migrate, switch, restart, local smoke test
+        run: bash /opt/ember-front-desk/releases/$SHA/deploy/release.sh "$SHA"
 
-      - name: Public HTTPS smoke test
+  # 3. Check from the outside world, over the public HTTPS address.
+  public-check:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: HTTPS works with a valid certificate
         run: |
           curl -fsS --retry 10 --retry-delay 3 --retry-all-errors -H 'x-test-user: staff-a' "$PUBLIC_URL/requests" >/dev/null
+      - name: Plain HTTP redirects to HTTPS
+        run: |
           code=$(curl -s -o /dev/null -w '%{http_code}' "http://54-146-122-43.sslip.io/")
           [ "$code" = "308" ] || [ "$code" = "301" ] || { echo "::error::HTTP did not redirect (got $code)"; exit 1; }
           echo "Live over HTTPS: $SHA"

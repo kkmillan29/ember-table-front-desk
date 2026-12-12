@@ -1,6 +1,6 @@
 # Deploy
 
-- `release.sh` runs on the server for one commit (called by `.github/workflows/release.yml`).
+- `release.sh` runs on the server for one commit (called by the `deploy` job of `.github/workflows/release.yml`, on a self-hosted runner labelled `ember-prod`).
 - `Caddyfile` is the HTTPS proxy config: https://54-146-122-43.sslip.io -> 127.0.0.1:3000.
 - `ember-front-desk.service` is a fallback unit if the server has no service yet.
 
