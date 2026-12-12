@@ -1,6 +1,7 @@
 {
-  "_note": "Demo-only overlay, loaded only when DEMO_OVERLAY=1. Adds one tenant A user with no role so the missing-role denial can be shown. seed.json is never edited.",
+  "_note": "Demo-only overlay, loaded only when DEMO_OVERLAY=1. Adds one tenant A user with no role so the missing-role denial can be shown, and one tenant A owner (tenant-wide waitlist/closure access, ARCHITECTURE §12). seed.json is never edited.",
   "users": [
-    { "id": "norole-a", "tenant": "A", "locations": ["A1"] }
+    { "id": "norole-a", "tenant": "A", "locations": ["A1"] },
+    { "id": "owner-a", "tenant": "A", "role": "owner", "locations": ["A1", "A2", "A3"] }
   ]
 }

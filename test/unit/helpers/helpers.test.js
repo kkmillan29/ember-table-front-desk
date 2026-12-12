@@ -7,8 +7,9 @@ test('loadSeed and loadOverlay return fresh deep copies', () => {
   a.requests[0].status = 'approved';
   assert.equal(loadSeed().requests[0].status, 'pending');
   const o = loadOverlay();
+  const before = o.users.length;
   o.users.push({ id: 'x' });
-  assert.equal(loadOverlay().users.length, 1);
+  assert.equal(loadOverlay().users.length, before);
 });
 
 test('freshStore returns independent stores; overlay only when asked', () => {
